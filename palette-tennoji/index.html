@@ -75,6 +75,8 @@ input[type=text]{font:inherit;font-size:16px;width:100%;padding:8px 10px;border-
   <label class="sl">明るさ<input id="lit" type="range" min="30" max="90" value="68"><output id="litO"></output></label>
   <div class="ring"><span>輪の柄</span><div class="chips" id="pats"></div></div>
   <div class="ring"><span>輪の太さ</span><div class="chips" id="rws"></div></div>
+  <div class="ring"><span>画像保存</span><div class="chips" id="cuts"><button data-x="poster">ポスター</button><button data-x="map">まる</button><button data-x="sq">四角</button><button data-x="wide">横長 16:9</button></div></div>
+  <div id="msg" role="status"></div>
   <div class="more">
    <button id="swap">↻ 色の入れ替え</button>
    <button id="bDet" aria-expanded="false" aria-controls="det">詳細へ ▾</button>
@@ -105,8 +107,7 @@ input[type=text]{font:inherit;font-size:16px;width:100%;padding:8px 10px;border-
    <h3>文字</h3>
    <input type="text" id="tEn" value="Abeno Harukas, Tennoji" aria-label="英語の見出し" style="margin-bottom:8px"><input type="text" id="tFoot" value="あべのハルカス・天王寺 周辺" aria-label="日本語の小見出し">
    <h3>書き出し</h3>
-   <div class="row"><button data-x="poster">ポスターPNG</button><button data-x="map">地図PNG(透過)</button><button data-x="svg">地図SVG</button></div>
-   <div id="msg"></div>
+   <div class="row"><button data-x="svg">地図SVG</button></div>
    <p class="note">地図をドラッグで移動、ホイールかピンチで拡大縮小。地図データ © OpenStreetMap contributors, Overture Maps Foundation。建物の高さ(影の長さ)は、データにない棟を階数や面積から出した目安です。ハルカスは300mですが、街を覆ってしまうため影だけ約半分に短くしています。段の高さ80m・200mは公式資料のトラス階の位置、段の形は推定です。樹木の点はほとんどが緑地内に描いた表現で、実際の位置ではありません。</p>
   </div>
  </section>
@@ -208,9 +209,9 @@ function layers(t){const L=[];
  return L}
 const path=k=>k.startsWith('wl')?(P2[k]||(P2[k]=new Path2D(P.wl[k.slice(2)]))):k.startsWith('bu')?(P2[k]||(P2[k]=new Path2D(P.bu[+k.slice(2)]))):p2(k);
 const dstr=k=>k.startsWith('wl')?P.wl[k.slice(2)]:k.startsWith('bu')?P.bu[+k.slice(2)]:P[k];
-function render(ctx,px,t){const R=S.d/2,ri=px/2*(1-(S.pat?RW[S.rw]:0)),k=ri/R;
- ctx.save();ctx.clearRect(0,0,px,px);ctx.beginPath();ctx.arc(px/2,px/2,ri+.5,0,7);ctx.clip();
- ctx.setTransform(ctx.getTransform().translate(px/2,px/2).scale(k).rotate(-S.ang*Math.PI/180).translate(-S.cx,-S.cy));
+function render(ctx,px,t,ph){const R=S.d/2,ri=ph?px/2:px/2*(1-(S.pat?RW[S.rw]:0)),k=ri/R,py=ph||px; // phあり=輪なしの四角
+ ctx.save();ctx.clearRect(0,0,px,py);if(!ph){ctx.beginPath();ctx.arc(px/2,px/2,ri+.5,0,7);ctx.clip()}
+ ctx.setTransform(ctx.getTransform().translate(px/2,py/2).scale(k).rotate(-S.ang*Math.PI/180).translate(-S.cx,-S.cy));
  ctx.lineCap='round';ctx.lineJoin='round';
  for(const[ty,key,a,b,c]of layers(t)){
   if(key=='__bg'){ctx.fillStyle=a;ctx.fillRect(S.cx-R*1.5,S.cy-R*1.5,R*3,R*3);continue}
@@ -220,7 +221,7 @@ function render(ctx,px,t){const R=S.d/2,ri=px/2*(1-(S.pat?RW[S.rw]:0)),k=ri/R;
   else if(ty=='fillstroke'){ctx.fillStyle=a;ctx.fill(p);ctx.strokeStyle=b;ctx.lineWidth=c;ctx.stroke(p)}
   else if(ty=='shadow'){ctx.globalAlpha=a;ctx.fillStyle='#2b2b2b';ctx.fill(p);ctx.globalAlpha=1}
   else if(ty=='roofsh'){ctx.save();ctx.clip(path(b));ctx.globalAlpha=a;ctx.fillStyle='#3a2a24';ctx.fill(p);ctx.restore()}
- }ctx.restore();drawRing(ctx,px,t)}
+ }ctx.restore();if(!ph)drawRing(ctx,px,t)}
 function svgMap(t,sz){const R=S.d/2,ri=sz/2*(1-(S.pat?RW[S.rw]:0));let s=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${sz} ${sz}" width="${sz}" height="${sz}"><defs><clipPath id="c"><circle r="${R}"/></clipPath>${["mus",...D.parts.map((_,i)=>"pt"+i)].map(k=>`<clipPath id="m-${k}"><path d="${P[k]}"/></clipPath>`).join("")}</defs><g transform="translate(${sz/2} ${sz/2}) scale(${ri/R})"><g clip-path="url(#c)"><g transform="rotate(${-S.ang}) translate(${-S.cx} ${-S.cy})" stroke-linecap="round" stroke-linejoin="round">`;
  for(const[ty,key,a,b,c]of layers(t)){
   if(key=='__bg'){s+=`<rect x="${S.cx-R*1.5}" y="${S.cy-R*1.5}" width="${R*3}" height="${R*3}" fill="${a}"/>`;continue}
@@ -346,8 +347,9 @@ function save(name,blob){if(!window.claude){const u=URL.createObjectURL(blob),l=
 $('ovdl').addEventListener('click',async()=>{if(!DL||!cur)return;try{await DL.save({filename:cur.name,data:cur.blob});$('ovname').textContent=cur.name+' を保存しました'}catch(e){$('ovname').textContent='保存できませんでした。画像の長押しか右クリックで保存してください'}});
 $('ovx').addEventListener('click',()=>{$('ov').hidden=true;URL.revokeObjectURL($('ovimg').src)});
 const blobOf=c=>new Promise(r=>c.toBlob(r,'image/png'));
-$('mapset').addEventListener('click',async e=>{const b=e.target.closest('button[data-x]');if(!b||!D)return;const t=T,x=b.dataset.x;
+for(const id of['mapset','cuts'])$(id).addEventListener('click',async e=>{const b=e.target.closest('button[data-x]');if(!b||!D)return;const t=T,x=b.dataset.x;
  if(x=='svg')return save('tennoji_sitemap.svg',new Blob([svgMap(t,2000)],{type:'image/svg+xml'}));
+ if(x=='sq'||x=='wide'){const w=x=='sq'?3000:3840,h=x=='sq'?3000:2160,c=document.createElement('canvas');c.width=w;c.height=h;render(c.getContext('2d'),w,t,h);return save('tennoji_'+(x=='sq'?'square':'wide')+'.png',await blobOf(c))}
  if(x=='map'){const c=document.createElement('canvas');c.width=c.height=3000;render(c.getContext('2d'),3000,t);return save('tennoji_sitemap.png',await blobOf(c))}
  await document.fonts.ready;const W=2400,H=3000,c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');
  g.fillStyle='#f7f6f3';g.fillRect(0,0,W,H);
